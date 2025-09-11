@@ -8,6 +8,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <functional>
+#include <unordered_map>
 
 // （咱不李姐？）可以接收任意类型的数据，类似于c++17中提供的std::any
 class Any
@@ -128,15 +129,18 @@ class Thread
 {
 public:
     // 线程函数对象类型
-    using ThreadFunc = std::function<void()>;
+    using ThreadFunc = std::function<void(int)>;
     Thread() = default;
     Thread(ThreadFunc func);
     ~Thread();
 
     void start(); // 线程启动
+    int getId() const;
 
 private:
     ThreadFunc func_; // 线程函数对象
+    static int generateId_;
+    int threadId_; // 线程id
 };
 
 class ThreadPool
@@ -148,17 +152,21 @@ public:
     ThreadPool &operator=(const ThreadPool &) = delete;
 
     void setMode(POOLMODE mode_);                      // 设置线程池工作模式
+    void setThreadMaxSize(size_t threadMaxSize);       // 设置任务队列最大任务数量
     void setTaskQueMaxSize(size_t taskQueMaxSize_);    // 设置任务队列最大任务数量
     void start(size_t initThreadSize = 10);            // 启动线程池
     Result submitTask(std::shared_ptr<TaskType> task); // 生产者，提交任务
 
 private:
-    void threadFunc(); // 消费者，工作线程函数
+    void threadFunc(int tid); // 消费者，工作线程函数
+
+    bool checkRunningStatus() const;
 
 private:
-    std::vector<std::unique_ptr<Thread>> threads_; // 线程容器，使用unique_ptr自动管理指针
-    size_t initThreadSize_;                        // 线程池初始线程数量
-    size_t maxThreadSize_;                         // 线程池最大线程数量
+    // std::vector<std::unique_ptr<Thread>> threads_; // 线程容器，使用unique_ptr自动管理指针
+    std::unordered_map<int, std::unique_ptr<Thread>> threads_;
+    size_t initThreadSize_; // 线程池初始线程数量
+    size_t threadMaxSize_;  // 线程池最大线程数量
 
     // std::queue<TaskType *> taskQue_; // 使用基类指针调用重写的run方法实现多态，但是基类裸指针TaskType *会引发内存泄漏
     std::queue<std::shared_ptr<TaskType>> taskQue_; // 任务队列
@@ -171,8 +179,12 @@ private:
     std::mutex taskQueMtx_;            // 保护任务队列的互斥锁
     std::condition_variable notEmpty_; // 任务队列不为空的条件变量
     std::condition_variable notFull_;  // 任务队列不为满的条件变量
+    std::condition_variable exitCond_; // 线程池销毁时，等待线程池里所有线程返回
 
-    POOLMODE mode_; // 线程池工作模式
+    POOLMODE mode_;                  // 线程池工作模式
+    std::atomic_bool isPoolRunning_; // 线程池是否在运行
+    std::atomic_int curThreadSize_;  // 线程池当前线程数量
+    std::atomic_int idleThreadSize_; // 空闲线程数量
 };
 
 #endif // THREADPOOL_H
