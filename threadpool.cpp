@@ -22,9 +22,10 @@ ThreadPool::ThreadPool()
 ThreadPool::~ThreadPool()
 {
     isPoolRunning_ = false;
-    notEmpty_.notify_all(); // 唤醒所有线程，让线程池里的线程返回
-    // 等待所有线程池里的线程返回 线程的可能状态：阻塞 or 正在执行任务
+    // 等待所有线程池里的线程返回 线程的可能状态：
+    // 阻塞 or 正在执行任务 or 有一个线程刚好进入threadFunc中的while循环里
     std::unique_lock<std::mutex> lock(taskQueMtx_);
+    notEmpty_.notify_all(); // 唤醒所有线程，让线程池里的线程返回
     exitCond_.wait(lock, [&]() -> bool
                    { return threads_.size() == 0; });
 }
@@ -91,7 +92,7 @@ Result ThreadPool::submitTask(std::shared_ptr<TaskType> task)
         threads_[tid]->start();
         ++idleThreadSize_;
         ++curThreadSize_;
-        printf("create new thread\n");
+        printf("create new thread %d\n", tid);
     }
 
     return Result(task);
@@ -127,16 +128,26 @@ bool ThreadPool::checkRunningStatus() const
 void ThreadPool::threadFunc(int tid)
 {
     auto lastTime = std::chrono::high_resolution_clock().now();
-    while (isPoolRunning_)
+
+    for (;;)
     {
         std::shared_ptr<TaskType> task = nullptr;
         { // 此作用域结束，即可释放lock，不耽误其他线程处理别的事情
             // 1.lock
             std::unique_lock<std::mutex> lock(taskQueMtx_);
-            printf("thread %lu 尝试获取任务......\n", std::this_thread::get_id());
+            printf("thread %d try to get task......\n", tid);
 
             while (taskQue_.size() == 0)
             {
+                if (!isPoolRunning_)
+                {
+                    threads_.erase(tid); // 移除线程列表中的某空闲线程
+                    --idleThreadSize_;
+                    --curThreadSize_;
+                    printf("thread %d exit, because idle time too long.\n", tid);
+                    exitCond_.notify_all();
+                    return;
+                }
                 // cache模式下，回收掉空闲时间过长的超过初始线程数量的线程
                 if (mode_ == POOLMODE::MODE_CACHED)
                 {
@@ -150,7 +161,7 @@ void ThreadPool::threadFunc(int tid)
                             threads_.erase(tid); // 移除线程列表中的某空闲线程
                             --idleThreadSize_;
                             --curThreadSize_;
-                            printf("thread %lu exit, because idle time too long.\n", std::this_thread::get_id());
+                            printf("thread %d exit, because idle time too long.\n", tid);
                             return;
                         }
                     }
@@ -160,31 +171,31 @@ void ThreadPool::threadFunc(int tid)
                     // 2.等待队列有任务
                     notEmpty_.wait(lock);
                 }
-                if (!isPoolRunning_) // 线程要结束，回收线程资源
-                {
-                    threads_.erase(tid); // 移除线程列表中的某空闲线程
-                    printf("thread %lu exit, because idle time too long.\n", std::this_thread::get_id());
-                    exitCond_.notify_all();
-                    return;
-                }
+                // if (!isPoolRunning_) // 线程要结束，回收线程资源
+                // {
+                //     threads_.erase(tid); // 移除线程列表中的某空闲线程
+                //     printf("thread %lu exit, because idle time too long.\n", std::this_thread::get_id());
+                //     exitCond_.notify_all();
+                //     return;
+                // }
             }
+            --idleThreadSize_;
+            printf("thread %d get task successfully!\n", tid);
+
+            // 3.领取任务
+            task = taskQue_.front();
+            taskQue_.pop();
+            --taskSize_;
+
+            // 4.如还有任务，继续通知其他线程执行任务
+            if (taskQue_.size() > 0)
+            {
+                notEmpty_.notify_all();
+            }
+
+            // 5.通知生产者可继续发布任务
+            notFull_.notify_all();
         }
-        --idleThreadSize_;
-        printf("thread %lu 获取任务成功!\n", std::this_thread::get_id());
-
-        // 3.领取任务
-        task = taskQue_.front();
-        taskQue_.pop();
-        --taskSize_;
-
-        // 4.如还有任务，继续通知其他线程执行任务
-        if (taskQue_.size() > 0)
-        {
-            notEmpty_.notify_all();
-        }
-
-        // 5.通知生产者可继续发布任务
-        notFull_.notify_all();
 
         // 6.执行任务，多态
         if (task != nullptr)
@@ -195,18 +206,15 @@ void ThreadPool::threadFunc(int tid)
         ++idleThreadSize_;
         lastTime = std::chrono::high_resolution_clock().now();
     }
-    threads_.erase(tid); // 移除线程列表中的某空闲线程
-    printf("thread %lu exit, because idle time too long.\n", std::this_thread::get_id());
-    exitCond_.notify_all();
 }
+
+int Thread::generateId_ = 0;
 
 Thread::Thread(ThreadFunc func)
     : func_(func),
       threadId_(generateId_++) {}
 
 Thread::~Thread() {}
-
-int Thread::generateId_ = 0;
 
 void Thread::start()
 {
@@ -236,8 +244,15 @@ Any Result::get()
 
 void Result::setVal(Any any)
 {
-    any_ = std::move(any);
-    sem_.post(); // 释放信号量资源，唤醒阻塞的get方法
+    try
+    {
+        any_ = std::move(any);
+        sem_.post(); // 释放信号量资源，唤醒阻塞的get方法
+    }
+    catch (...)
+    {
+        getchar();
+    }
 }
 
 void TaskType::setResult(Result *result)

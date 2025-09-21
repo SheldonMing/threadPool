@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <functional>
 #include <unordered_map>
+#include <thread>
 
 // （咱不李姐？）可以接收任意类型的数据，类似于c++17中提供的std::any
 class Any
@@ -61,6 +62,10 @@ class Semaphore
 public:
     Semaphore(size_t cnt = 0) : cnt_(cnt) {}
     ~Semaphore() = default;
+    Semaphore(const Semaphore &) = delete;            // 禁止拷贝构造
+    Semaphore &operator=(const Semaphore &) = delete; // 禁止拷贝赋值
+    Semaphore(Semaphore &&) = default;                // 允许移动构造
+    Semaphore &operator=(Semaphore &&) = default;     // 允许移动赋值
 
     // 获取信号量资源
     void wait()
@@ -107,6 +112,10 @@ class Result
 public:
     Result(std::shared_ptr<TaskType> ptr = nullptr, bool isvalid = true);
     ~Result() = default;
+    Result(Result &&) = default;                // 允许移动构造
+    Result &operator=(Result &&) = default;     // 允许移动赋值
+    Result(const Result &) = delete;            // 禁止拷贝构造
+    Result &operator=(const Result &) = delete; // 禁止拷贝赋值
 
     void setVal(Any any); // 1.设置任务执行完的返回值
     Any get();            // 2.用户调用该方法获取任务task执行完后的返回值
@@ -151,11 +160,11 @@ public:
     ThreadPool(const ThreadPool &) = delete;
     ThreadPool &operator=(const ThreadPool &) = delete;
 
-    void setMode(POOLMODE mode_);                      // 设置线程池工作模式
-    void setThreadMaxSize(size_t threadMaxSize);       // 设置任务队列最大任务数量
-    void setTaskQueMaxSize(size_t taskQueMaxSize_);    // 设置任务队列最大任务数量
-    void start(size_t initThreadSize = 10);            // 启动线程池
-    Result submitTask(std::shared_ptr<TaskType> task); // 生产者，提交任务
+    void setMode(POOLMODE mode_);                                                  // 设置线程池工作模式
+    void setThreadMaxSize(size_t threadMaxSize);                                   // 设置任务队列最大任务数量
+    void setTaskQueMaxSize(size_t taskQueMaxSize_);                                // 设置任务队列最大任务数量
+    void start(size_t initThreadSize = (size_t)std::thread::hardware_concurrency); // 启动线程池
+    Result submitTask(std::shared_ptr<TaskType> task);                             // 生产者，提交任务
 
 private:
     void threadFunc(int tid); // 消费者，工作线程函数

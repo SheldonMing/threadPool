@@ -58,24 +58,25 @@ void test2()
         ThreadPool pool;
         pool.setMode(POOLMODE::MODE_CACHED);
         pool.start(2);
-        Result res1 = pool.submitTask(std::make_shared<MyTask2>(1, 1e8));
-        Result res2 = pool.submitTask(std::make_shared<MyTask2>(1 + 1e8, 2e8));
-        Result res3 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
+        pool.submitTask(std::make_shared<MyTask2>(1, 1e8));
+        pool.submitTask(std::make_shared<MyTask2>(1 + 1e8, 2e8));
+        pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
 
-        Result res4 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
-        Result res5 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
-        Result res6 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
-        Result res7 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
+        // Result res4 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
+        // Result res5 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
+        // Result res6 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
+        // Result res7 = pool.submitTask(std::make_shared<MyTask2>(1 + 2e8, 3e8));
 
         // Master - Slave模型前者分解任务，后者执行任务，等待各slave执行完任务，返回结果，master汇总结果并输出
-        printf("multi res = %lu\n", res1.get().cast_<ULONG>() + res2.get().cast_<ULONG>() + res3.get().cast_<ULONG>());
+        // printf("multi res = %lu\n", res1.get().cast_<ULONG>() + res2.get().cast_<ULONG>() + res3.get().cast_<ULONG>());
 
-        ULONG sum = 0;
-        for (ULONG i = 1; i <= 3e8; ++i)
-            sum += i;
-        printf("single res = %lu\n", sum);
+        // ULONG sum = 0;
+        // for (ULONG i = 1; i <= 3e8; ++i)
+        //     sum += i;
+        // printf("single res = %lu\n", sum);
         // int sum = res.get().cast<int>(); // 阻塞等待任务执行完，获取返回值
     }
+    printf("thread pool destoryed!\n");
     getchar();
 };
 
